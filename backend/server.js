@@ -22,8 +22,24 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+let dbReady;
+const ensureDb = () =>
+  (dbReady ??= initDb().catch(err => {
+    dbReady = null;
+    throw err;
+  }));
+
+app.set('trust proxy', 1); // needed on Vercel/proxies for req.ip and secure cookies
 app.use(cors());
 app.use(express.json({ limit: '1mb' })); // car photos are sent as data URLs (max 300 KB)
+
+// Only these folders are public. Never the whole project: it holds backend/.env and the database.
+for (const folder of ['css', 'js', 'images', 'cars-image']) {
+  app.use(`/${folder}`, express.static(path.join(rootDir, folder)));
+}
+
+app.use((req, res, next) => ensureDb().then(() => next(), next));
+
 app.use(
   session({
     secret: process.env.SESSION_SECRET,
@@ -31,7 +47,7 @@ app.use(
     resave: false,
     saveUninitialized: false,
     // httpOnly: page scripts cannot read the cookie. sameSite: other sites cannot send it (blocks CSRF).
-    cookie: { httpOnly: true, sameSite: 'strict', maxAge: 8 * 60 * 60 * 1000 },
+    cookie: { httpOnly: true, sameSite: 'strict', secure: Boolean(process.env.VERCEL), maxAge: 8 * 60 * 60 * 1000 },
   })
 );
 
@@ -54,11 +70,6 @@ app.get('/index.html', dashboard);
 app.get('/login.html', (req, res) => (req.session.user ? res.redirect('/') : res.sendFile(page('login.html'))));
 app.get('/book.html', (req, res) => res.sendFile(page('book.html')));
 
-// Only these folders are public. Never the whole project: it holds backend/.env and the database.
-for (const folder of ['css', 'js', 'images', 'cars-image']) {
-  app.use(`/${folder}`, express.static(path.join(rootDir, folder)));
-}
-
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'The request body is not valid JSON.' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'The request is too large.' });
@@ -66,17 +77,21 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server error. Please try again.' });
 });
 
-// Connect to MySQL first (and create any missing table), so a wrong password stops here with a clear message
-try {
-  await initDb();
-} catch (err) {
-  console.error(`Cannot connect to MySQL: ${err.message}`);
-  console.error('Check DB_HOST, DB_USER and DB_PASSWORD in backend/.env, and that MySQL is running.');
-  process.exit(1);
+// Connect to MySQL first when running locally (Vercel runs ensureDb() lazily per cold start)
+if (!process.env.VERCEL) {
+  try {
+    await ensureDb();
+  } catch (err) {
+    console.error(`Cannot connect to MySQL: ${err.message}`);
+    console.error('Check DB_HOST, DB_USER and DB_PASSWORD in backend/.env, and that MySQL is running.');
+    process.exit(1);
+  }
+
+  // A booking starts or ends when the day changes, with no click to trigger it
+  // shortcut: up to an hour late after midnight; run it at midnight exactly if that ever matters
+  setInterval(() => syncCarStatuses().catch(console.error), 60 * 60 * 1000);
+
+  app.listen(PORT, () => console.log(`Car Rental Tracker running at http://localhost:${PORT}`));
 }
 
-// A booking starts or ends when the day changes, with no click to trigger it
-// shortcut: up to an hour late after midnight; run it at midnight exactly if that ever matters
-setInterval(() => syncCarStatuses().catch(console.error), 60 * 60 * 1000);
-
-app.listen(PORT, () => console.log(`Car Rental Tracker running at http://localhost:${PORT}`));
+export default app;

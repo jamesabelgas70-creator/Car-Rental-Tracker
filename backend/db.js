@@ -4,15 +4,22 @@
 import mysql from 'mysql2/promise';
 import { carStatus } from '../js/shared/rules.js';
 
-const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD = '', DB_NAME = 'car_rental' } = process.env;
+const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD = '', DB_NAME = 'car_rental', DB_SSL } = process.env;
 // The name is put straight into CREATE DATABASE, so only safe characters are allowed
 if (!/^\w+$/.test(DB_NAME)) throw new Error('DB_NAME may only use letters, numbers and _.');
 
 // MySQL 8 sends its public key so the password can be encrypted. Fetching it is only safe when MySQL runs on
-// this same PC (no network in between), so it is allowed for local hosts only.
-// shortcut: a remote MySQL server would need TLS (the ssl option) instead; add it if the database moves to another machine
+// this same PC (no network in between), so it is allowed for local hosts only. Remote MySQL (e.g. cloud DB for Vercel) uses TLS.
 const isLocal = ['localhost', '127.0.0.1', '::1'].includes(DB_HOST);
-const settings = { host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD, allowPublicKeyRetrieval: isLocal };
+const useSsl = DB_SSL ? DB_SSL === 'true' : !isLocal;
+const settings = {
+  host: DB_HOST,
+  port: Number(DB_PORT),
+  user: DB_USER,
+  password: DB_PASSWORD,
+  allowPublicKeyRetrieval: isLocal,
+  ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+};
 export const pool = mysql.createPool({ ...settings, database: DB_NAME, connectionLimit: 10 });
 
 // Dates are CHAR(10) 'YYYY-MM-DD' strings, the same form the rules in js/shared/rules.js use.
