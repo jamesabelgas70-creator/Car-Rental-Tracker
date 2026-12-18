@@ -7,7 +7,7 @@
 |---|---|
 | Project title | Car Rental Tracker |
 | Group name | Code Blooded |
-| Members | Leandro Alexis Lolo — [role]; Kinlee Dionio — [role]; Angel James Abelgas — [role] ([mark leader]) |
+| Members | Leandro Alexis Lolo; Kinlee Dionio; Angel James Abelgas; Imina Karel O. Wating; Chona Marie M. Mamparo  |
 | Course and section | ITPFE 1 — Web Systems and Technologies 2, [Section] |
 | Instructor | [Instructor name] |
 | Date submitted | [Date] |
