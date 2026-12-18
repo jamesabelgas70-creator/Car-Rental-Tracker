@@ -1,76 +1,74 @@
 import { Router } from 'express';
-import { getDb, save } from '../data/store.js';
+import { sql, first, allCars, getCar, syncCarStatuses } from '../db.js';
+import { requireOwner } from '../auth.js';
+import { validateCar, plateTaken, buildCar, hasErrors } from '../../js/shared/rules.js';
 
 const router = Router();
-const CAR_TYPES = ['Hatchback', 'Sedan', 'SUV', 'MPV', 'Pickup', 'Van'];
-const normalizePlate = plate => String(plate ?? '').trim().toUpperCase();
 
-const validateCar = function (body, id = null) {
-  const errors = {};
-  const { cars } = getDb();
-  if (!CAR_TYPES.includes(body.type)) errors.type = 'Please choose a type of car.';
-  if (!String(body.name ?? '').trim()) errors.name = 'Model is required.';
-  if (!normalizePlate(body.plate)) errors.plate = 'Plate number is required.';
-  else if (cars.some(c => c.id !== id && normalizePlate(c.plate) === normalizePlate(body.plate))) {
-    errors.plate = 'Another car already has this plate number.';
+// Same checks as the browser. 400 = a field is wrong, 409 = the plate belongs to another car.
+const check = async function (body, id = null) {
+  const errors = validateCar(body);
+  if (hasErrors(errors)) return { status: 400, errors };
+  if (plateTaken(await allCars(), body.plate, id)) {
+    return { status: 409, errors: { plate: 'Another car already has this plate number.' } };
   }
-  if (!(Number(body.dailyRate) > 0)) errors.dailyRate = 'Daily rate must be more than 0.';
-  if (!String(body.image ?? '').trim()) errors.image = 'Please upload a photo of the car.';
-  return errors;
+  return null;
 };
 
-const build = (body, id) => ({
-  id,
-  name: body.name.trim(),
-  type: body.type,
-  plate: normalizePlate(body.plate),
-  dailyRate: Number(body.dailyRate),
-  image: body.image,
-});
+// MySQL refuses a second car with the same plate (UNIQUE), even when two requests arrive at once
+const isDuplicate = err => err.code === 'ER_DUP_ENTRY';
+const DUPLICATE = { errors: { plate: 'Another car already has this plate number.' } };
 
-// GET /api/cars
-router.get('/', (req, res) => res.json(getDb().cars));
+// GET /api/cars (public)
+router.get('/', async (req, res) => res.json(await allCars()));
 
-// GET /api/cars/:id
-router.get('/:id', (req, res) => {
-  const car = getDb().cars.find(c => c.id === Number(req.params.id));
-  if (!car) return res.status(404).json({ error: 'Car not found' });
+// GET /api/cars/:id (public)
+router.get('/:id', async (req, res) => {
+  const car = await getCar(Number(req.params.id));
+  if (!car) return res.status(404).json({ error: 'Car not found.' });
   res.json(car);
 });
 
-// POST /api/cars
-router.post('/', (req, res) => {
-  const errors = validateCar(req.body);
-  if (Object.keys(errors).length) return res.status(400).json({ errors });
-  const car = build(req.body, Date.now());
-  getDb().cars.push(car);
-  save();
-  res.status(201).json(car);
-});
-
-// PUT /api/cars/:id
-router.put('/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const { cars } = getDb();
-  const index = cars.findIndex(c => c.id === id);
-  if (index === -1) return res.status(404).json({ error: 'Car not found' });
-  const errors = validateCar(req.body, id);
-  if (Object.keys(errors).length) return res.status(400).json({ errors });
-  cars[index] = build(req.body, id);
-  save();
-  res.json(cars[index]);
-});
-
-// DELETE /api/cars/:id (refused while the car still has renters)
-router.delete('/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const db = getDb();
-  if (!db.cars.some(c => c.id === id)) return res.status(404).json({ error: 'Car not found' });
-  if (db.renters.some(r => r.carId === id)) {
-    return res.status(409).json({ error: 'This car still has renters.' });
+// POST /api/cars (owner)
+router.post('/', requireOwner, async (req, res) => {
+  const body = req.body ?? {};
+  const problem = await check(body);
+  if (problem) return res.status(problem.status).json({ errors: problem.errors });
+  try {
+    const { insertId } = await sql('INSERT INTO cars SET ?', [buildCar(body)]);
+    await syncCarStatuses();
+    res.status(201).json(await getCar(insertId));
+  } catch (err) {
+    if (isDuplicate(err)) return res.status(409).json(DUPLICATE);
+    throw err;
   }
-  db.cars = db.cars.filter(c => c.id !== id);
-  save();
+});
+
+// PUT /api/cars/:id (owner). Old bookings keep their own copied rate.
+router.put('/:id', requireOwner, async (req, res) => {
+  const id = Number(req.params.id);
+  const body = req.body ?? {};
+  if (!(await getCar(id))) return res.status(404).json({ error: 'Car not found.' });
+  const problem = await check(body, id);
+  if (problem) return res.status(problem.status).json({ errors: problem.errors });
+  try {
+    await sql('UPDATE cars SET ? WHERE id = ?', [buildCar(body), id]);
+    await syncCarStatuses(); // "available" chosen for a car that is picked up must stay "rented"
+    res.json(await getCar(id));
+  } catch (err) {
+    if (isDuplicate(err)) return res.status(409).json(DUPLICATE);
+    throw err;
+  }
+});
+
+// DELETE /api/cars/:id (owner). Refused while any booking points at the car: its history must stay.
+router.delete('/:id', requireOwner, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!(await getCar(id))) return res.status(404).json({ error: 'Car not found.' });
+  if (await first('SELECT 1 FROM renters WHERE carId = ? LIMIT 1', [id])) {
+    return res.status(409).json({ error: 'This car has bookings, so it cannot be deleted. Set it to Maintenance instead.' });
+  }
+  await sql('DELETE FROM cars WHERE id = ?', [id]);
   res.status(204).end();
 });
 

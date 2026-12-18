@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Book a Car | Car Rental Tracker</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <!-- Public page for clients: no login. Browse cars, check dates, send a request (saved as pending). -->
+    <header class="header">
+      <div>
+        <span class="header-pill">Book a car</span>
+        <h1>Car Rental <span>Tracker</span></h1>
+        <p class="subtitle">Pick your dates, choose a car and send a request. Our staff will confirm it.</p>
+      </div>
+      <div class="header-end">
+        <a class="btn btn-outline btn-sm" href="login.html">Staff login</a>
+      </div>
+    </header>
+
+    <!-- MessageView: errors and "request sent" -->
+    <p class="app-message" hidden></p>
+
+    <main class="layout">
+      <div class="col-main">
+        <section class="card cars-panel" aria-labelledby="cars-title">
+          <div class="panel-header">
+            <div class="panel-title">
+              <div>
+                <h2 id="cars-title">Our cars</h2>
+                <p class="panel-sub">Available cars can be requested for the dates you picked</p>
+              </div>
+            </div>
+          </div>
+          <ul class="car-list"></ul>
+          <p class="notice">Days are counted in 24-hour periods. Gas is not included in the rental fee.</p>
+        </section>
+      </div>
+
+      <div class="col-side">
+        <section class="card booking-bar" aria-labelledby="booking-title">
+          <div class="booking-head">
+            <span class="icon-square icon-square-glass">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+              </svg>
+            </span>
+            <div>
+              <h2 id="booking-title" class="booking-title">Check Availability</h2>
+              <p class="booking-sub">Pick your dates to see which cars are free</p>
+            </div>
+          </div>
+
+          <form class="date-filter" novalidate>
+            <div class="date-row">
+              <div class="date-field">
+                <label for="filter-start">Pick-up Date</label>
+                <div class="date-input">
+                  <svg class="date-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+                  </svg>
+                  <input type="date" id="filter-start" name="startDate" />
+                </div>
+                <small class="field-error" aria-live="polite"></small>
+              </div>
+
+              <!-- Thin arrow between the two dates (decoration only) -->
+              <svg class="date-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12h16M14 6l6 6-6 6" />
+              </svg>
+
+              <div class="date-field">
+                <label for="filter-end">Return Date</label>
+                <div class="date-input">
+                  <svg class="date-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+                  </svg>
+                  <input type="date" id="filter-end" name="endDate" />
+                </div>
+                <small class="field-error" aria-live="polite"></small>
+              </div>
+            </div>
+
+            <!-- Quick ranges. aria-pressed marks the chip that matches the current range. -->
+            <div class="chips" role="group" aria-label="Quick date ranges">
+              <button type="button" class="chip" data-days="2" aria-pressed="false">2 days</button>
+              <button type="button" class="chip" data-days="7" aria-pressed="false">7 days</button>
+              <button type="button" class="chip" data-days="14" aria-pressed="false">14 days</button>
+              <button type="button" class="chip chip-custom" aria-pressed="false">Custom</button>
+            </div>
+
+            <p class="range-summary" aria-live="polite"></p>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <!-- RenterFormView renders the request form in here -->
+    <dialog class="renter-dialog" aria-labelledby="renter-form-title"></dialog>
+
+    <script type="module" src="js/bookController.js"></script>
+  </body>
+</html>

@@ -1,29 +1,82 @@
 import express from 'express';
 import cors from 'cors';
+import session from 'express-session';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import authRouter from './routes/auth.js';
 import carsRouter from './routes/cars.js';
 import rentersRouter from './routes/renters.js';
+import requestsRouter from './routes/requests.js';
+import reportsRouter from './routes/reports.js';
+import usersRouter from './routes/users.js';
+import { MySqlSessionStore } from './auth.js';
+import { initDb, syncCarStatuses } from './db.js';
+
+// Secrets come from backend/.env (copy .env.example). Without a secret anyone could forge a login cookie.
+if (!process.env.SESSION_SECRET) {
+  console.error('SESSION_SECRET is missing. Copy backend/.env.example to backend/.env and fill it in.');
+  process.exit(1);
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 app.use(cors());
-app.use(express.json({ limit: '1mb' })); // car photos are sent as data URLs
+app.use(express.json({ limit: '1mb' })); // car photos are sent as data URLs (max 300 KB)
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET,
+    store: new MySqlSessionStore(), // logins are saved in the database (sessions table)
+    resave: false,
+    saveUninitialized: false,
+    // httpOnly: page scripts cannot read the cookie. sameSite: other sites cannot send it (blocks CSRF).
+    cookie: { httpOnly: true, sameSite: 'strict', maxAge: 8 * 60 * 60 * 1000 },
+  })
+);
 
+// ===== API =====
+app.use('/api', authRouter);
 app.use('/api/cars', carsRouter);
 app.use('/api/renters', rentersRouter);
+app.use('/api/requests', requestsRouter);
+app.use('/api', reportsRouter);
+app.use('/api/users', usersRouter);
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
-// Serve the front end (index.html, css, js, images) from the project root
-app.use(express.static(rootDir));
+// ===== Pages =====
+// The staff dashboard is only sent to someone logged in; everyone else goes to the login page.
+const page = name => path.join(rootDir, name);
+const dashboard = (req, res) => (req.session.user ? res.sendFile(page('index.html')) : res.redirect('/login.html'));
+app.get('/', dashboard);
+app.get('/index.html', dashboard);
+app.get('/login.html', (req, res) => (req.session.user ? res.redirect('/') : res.sendFile(page('login.html'))));
+app.get('/book.html', (req, res) => res.sendFile(page('book.html')));
 
-app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+// Only these folders are public. Never the whole project: it holds backend/.env and the database.
+for (const folder of ['css', 'js', 'images', 'cars-image']) {
+  app.use(`/${folder}`, express.static(path.join(rootDir, folder)));
+}
 
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'The request body is not valid JSON.' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'The request is too large.' });
   console.error(err);
-  res.status(500).json({ error: 'Server error' });
+  res.status(500).json({ error: 'Server error. Please try again.' });
 });
+
+// Connect to MySQL first (and create any missing table), so a wrong password stops here with a clear message
+try {
+  await initDb();
+} catch (err) {
+  console.error(`Cannot connect to MySQL: ${err.message}`);
+  console.error('Check DB_HOST, DB_USER and DB_PASSWORD in backend/.env, and that MySQL is running.');
+  process.exit(1);
+}
+
+// A booking starts or ends when the day changes, with no click to trigger it
+// shortcut: up to an hour late after midnight; run it at midnight exactly if that ever matters
+setInterval(() => syncCarStatuses().catch(console.error), 60 * 60 * 1000);
 
 app.listen(PORT, () => console.log(`Car Rental Tracker running at http://localhost:${PORT}`));

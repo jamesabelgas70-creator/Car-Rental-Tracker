@@ -1,5 +1,5 @@
 import View from './View.js';
-import { formatDate, formatPeso } from '../helpers/format.js';
+import { formatDate, formatPeso, escapeHtml } from '../helpers/format.js';
 
 const PLACEHOLDER = 'images/cars/placeholder.jpg';
 
@@ -53,34 +53,44 @@ class CarListView extends View {
     });
   }
 
-  // data = { cars, noneAvailable }. Each car has booked, availableAgain ('YYYY-MM-DD' or ''), needsDates and canBook.
+  // data = { cars, noneAvailable, isPublic }. Each car has maintenance, booked, availableAgain ('YYYY-MM-DD' or ''),
+  // needsDates and canBook. isPublic (book.html): no View Details, and the button says Request.
   _generateMarkup() {
-    const { cars, noneAvailable } = this._data;
-    if (cars.length === 0) return '<li class="empty">No cars yet. Add your first car.</li>';
+    const { cars, noneAvailable, isPublic } = this._data;
+    if (cars.length === 0) return `<li class="empty">${isPublic ? 'No cars to show yet.' : 'No cars yet. Add your first car.'}</li>`;
 
     const noMatch = noneAvailable ? '<li class="empty">No cars match these dates. Try other dates.</li>' : '';
     return noMatch + cars.map(car => this._generateCard(car)).join('');
   }
 
+  // The pill on the photo: Maintenance, Booked or Available
+  _badge(car) {
+    if (car.maintenance) return '<span class="badge badge-maintenance">Maintenance</span>';
+    if (car.booked) return '<span class="badge badge-booked">Booked</span>';
+    return '<span class="badge badge-available">Available</span>';
+  }
+
   _generateCard(car) {
-    // Why Rent Now is disabled: no valid filter dates, or the car is taken on those dates
-    const reason = car.needsDates ? 'Pick valid dates first' : 'Booked for these dates';
+    const { isPublic = false } = this._data;
+    // Why the book button is disabled: no valid filter dates, under maintenance, or taken on those dates
+    const reason = car.maintenance ? 'Under maintenance' : car.needsDates ? 'Pick valid dates first' : 'Booked for these dates';
     const disabled = car.canBook ? '' : `disabled title="${reason}"`;
+    const name = escapeHtml(car.name);
 
     return `
-      <li class="car ${car.booked ? 'is-booked' : ''}" data-id="${car.id}">
+      <li class="car ${car.booked || car.maintenance ? 'is-booked' : ''}" data-id="${car.id}">
         <div class="car-media">
-          <img class="car-photo" src="${car.image || PLACEHOLDER}" alt="${car.name}" loading="lazy" />
-          <span class="badge ${car.booked ? 'badge-booked' : 'badge-available'}">${car.booked ? 'Booked' : 'Available'}</span>
+          <img class="car-photo" src="${escapeHtml(car.image || PLACEHOLDER)}" alt="${name}" loading="lazy" />
+          ${this._badge(car)}
         </div>
         <div class="car-body">
-          <h3 class="car-name">${car.name}</h3>
-          <p class="car-meta">${CAR_ICON} ${[car.type, car.plate || 'No plate'].filter(Boolean).join(' • ')}</p>
+          <h3 class="car-name">${name}</h3>
+          <p class="car-meta">${CAR_ICON} ${escapeHtml([car.type, car.plate || 'No plate'].filter(Boolean).join(' • '))}</p>
           <p class="car-rate"><strong>${formatPeso(car.dailyRate)}</strong> /day</p>
           ${car.availableAgain ? `<p class="car-again">Available again on ${formatDate(car.availableAgain)}</p>` : ''}
           <div class="car-actions">
-            <button type="button" class="btn btn-outline btn-details">${EYE_ICON} View Details</button>
-            <button type="button" class="btn btn-primary btn-add-renter" ${disabled}>${CALENDAR_ICON} Rent Now</button>
+            ${isPublic ? '' : `<button type="button" class="btn btn-outline btn-details">${EYE_ICON} View Details</button>`}
+            <button type="button" class="btn btn-primary btn-add-renter" ${disabled}>${CALENDAR_ICON} ${isPublic ? 'Request this car' : 'Rent Now'}</button>
           </div>
         </div>
       </li>`;

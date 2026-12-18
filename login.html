@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Staff Login | Car Rental Tracker</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <main class="login-page">
+      <form class="card login-form" novalidate>
+        <span class="header-pill">Staff only</span>
+        <h1>Car Rental <span>Tracker</span></h1>
+        <p class="subtitle">Log in to open the dashboard.</p>
+
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+
+        <p class="form-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary">Log in</button>
+        <p class="notice">Looking for a car? <a href="book.html">Book one here</a>.</p>
+      </form>
+    </main>
+
+    <script type="module" src="js/login.js"></script>
+  </body>
+</html>

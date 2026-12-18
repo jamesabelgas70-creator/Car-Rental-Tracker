@@ -1,5 +1,5 @@
 import View from './View.js';
-import { formatDate, formatPeso } from '../helpers/format.js';
+import { formatDate, formatPeso, escapeHtml, capitalize } from '../helpers/format.js';
 
 const svg = paths =>
   `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -17,6 +17,11 @@ const initials = name => {
   return (words[0][0] + (words.length > 1 ? words.at(-1)[0] : '')).toUpperCase();
 };
 
+// Button text for each status action (the model decides which actions a booking allows)
+const ACTION_LABELS = { approve: 'Approve', reject: 'Reject', pickup: 'Picked up', return: 'Returned', cancel: 'Cancel' };
+// Actions that cannot be undone ask first
+const CONFIRM = { reject: 'Reject this request?', cancel: 'Cancel this booking?' };
+
 class RentersListView extends View {
   _parentElement = document.querySelector('.renter-list');
 
@@ -32,41 +37,62 @@ class RentersListView extends View {
     this._parentElement.addEventListener('click', e => {
       const btn = e.target.closest('.btn-delete');
       if (!btn) return;
-      if (!confirm('Are you sure you want to delete this renter?')) return;
+      if (!confirm('Delete this booking for good?')) return;
       handler(Number(btn.closest('.renter').dataset.id));
     });
   }
 
-  // data = renters from model.getRenterList(), already sorted (latest pick-up first),
-  // each with carName, carPlate, hasDates and status
+  // A status button: the handler gets (id, action), e.g. (12, 'approve')
+  addHandlerAction(handler) {
+    this._parentElement.addEventListener('click', e => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const { action } = btn.dataset;
+      if (CONFIRM[action] && !confirm(CONFIRM[action])) return;
+      handler(Number(btn.closest('.renter').dataset.id), action);
+    });
+  }
+
+  // data = bookings from model.getRenterList(), latest pick-up first,
+  // each with carName, carPlate, label, actions, canEdit, canDelete and total
   _generateMarkup() {
     if (this._data.length === 0) {
-      return '<li class="empty">No renters yet. Click Rent Now on a car to add one.</li>';
+      return '<li class="empty">No bookings yet. Click Rent Now on a car, or wait for client requests.</li>';
     }
 
     return this._data
       .map(renter => {
-        // Old saved renters may have no day count, so only show it when there is one
-        const days = renter.days ? ` (${renter.days} ${renter.days === 1 ? 'day' : 'days'})` : '';
-        const dates = renter.hasDates
-          ? `${formatDate(renter.startDate)} – ${formatDate(renter.endDate)}${days}`
-          : 'No dates';
+        const days = `${renter.days} ${renter.days === 1 ? 'day' : 'days'}`;
+        const car = `${renter.carName}${renter.carPlate ? ` (${renter.carPlate})` : ''}`;
+        const extras = [
+          renter.deposit ? `Deposit ${formatPeso(renter.deposit)}` : '',
+          renter.lateFee ? `Late fee ${formatPeso(renter.lateFee)}` : '',
+        ].filter(Boolean);
+        const actions = renter.actions
+          .map(action => `<button type="button" class="btn btn-outline btn-sm" data-action="${action}">${ACTION_LABELS[action]}</button>`)
+          .join('');
 
         return `
           <li class="renter" data-id="${renter.id}">
-            <span class="avatar" aria-hidden="true">${initials(renter.name)}</span>
+            <span class="avatar" aria-hidden="true">${escapeHtml(initials(renter.name))}</span>
             <div class="renter-body">
               <div class="renter-top">
-                <strong class="renter-name">${renter.name}</strong>
-                <span class="badge badge-${renter.status.toLowerCase()}">${renter.status}</span>
+                <strong class="renter-name">${escapeHtml(renter.name)}</strong>
+                <span class="badge badge-${renter.label}">${capitalize(renter.label)}</span>
               </div>
-              <span class="renter-meta">${CAR_ICON} ${renter.carName}${renter.carPlate ? ` (${renter.carPlate})` : ''}</span>
-              <span class="renter-meta">${CALENDAR_ICON} ${dates}</span>
+              <span class="renter-meta">${CAR_ICON} ${escapeHtml(car)}</span>
+              <span class="renter-meta">${CALENDAR_ICON} ${formatDate(renter.startDate)} – ${formatDate(renter.endDate)} (${days})</span>
+              <span class="renter-meta">${escapeHtml(renter.contact)}${
+                renter.hasLicensePhoto ? ` · <a href="/api/renters/${renter.id}/license" target="_blank" rel="noopener">View license</a>` : ''
+              }</span>
+              ${extras.length ? `<span class="renter-meta">${extras.join(' · ')}</span>` : ''}
+              ${renter.handledBy ? `<span class="renter-by">${escapeHtml(capitalize(renter.handledBy))}</span>` : ''}
               <div class="renter-bottom">
-                <span class="renter-fee">${formatPeso(renter.fee)}</span>
+                <span class="renter-fee">${formatPeso(renter.total)}</span>
                 <div class="renter-actions">
-                  <button type="button" class="btn btn-outline btn-sm btn-edit">${PENCIL_ICON} Edit</button>
-                  <button type="button" class="btn btn-danger btn-sm btn-delete">${TRASH_ICON} Delete</button>
+                  ${actions}
+                  ${renter.canEdit ? `<button type="button" class="btn btn-outline btn-sm btn-edit">${PENCIL_ICON} Edit</button>` : ''}
+                  ${renter.canDelete ? `<button type="button" class="btn btn-danger btn-sm btn-delete">${TRASH_ICON} Delete</button>` : ''}
                 </div>
               </div>
             </div>

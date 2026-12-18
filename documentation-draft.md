@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Project title | Car Rental Tracker |
-| Group name | [Group name] |
+| Group name | Code Blooded |
 | Members | Leandro Alexis Lolo — [role]; Kinlee Dionio — [role]; Angel James Abelgas — [role] ([mark leader]) |
 | Course and section | ITPFE 1 — Web Systems and Technologies 2, [Section] |
 | Instructor | [Instructor name] |
@@ -18,74 +18,88 @@
 ## 1. Project overview
 **Problem:** [Small car rental owners often track cars, renters and bookings on paper or chat, so double-bookings and wrong totals happen. Confirm/edit in your own words.]
 
-**Users:** Staff of a small car rental business who check which cars are free and record renters.
+**Users:** Clients who want to rent a car (public page, no login), and the owner and staff of a small car rental business (dashboard, login).
 
-**Solution:** A single-page app where staff add cars, check availability for a date range, record renters with a live fee preview, and see summary cards (earnings, cars out, fleet utilization, upcoming). Data is saved in localStorage.
+**Solution:** Clients check which cars are free for their dates and send a request, saved as *pending*. Staff log in to approve or reject requests, mark pick-ups and returns (late returns are charged per extra day), manage cars (owner only) and see summary cards (earnings, cars out, fleet utilization, upcoming and pending). Data is kept in a MySQL database (viewable in MySQL Workbench) behind a Node.js + Express REST API.
 
 ## 2. Features
 | Feature | What the user can do | Owner |
 |---|---|---|
-| Car management | Add, edit, delete cars with photo upload; view details | [Member] |
-| Availability check | Pick dates or quick ranges (2/7/14 days); cars show Available/Booked | [Member] |
-| Renters | Add, edit, delete renters with validation and live fee preview | [Member] |
-| Summary | Earnings, cars out, fleet utilization, upcoming rentals | [Member] |
+| Car management | Add, edit, delete cars with photo upload; maintenance status; view details | Angel James Abelgas |
+| Availability check | Pick dates or quick ranges (2/7/14 days); cars show Available/Booked/Maintenance | Angel James Abelgas |
+| Renters / bookings | Add, edit, cancel bookings with validation and live fee preview; status lifecycle | Kinlee Dionio |
+| Summary | Earnings, cars out, fleet utilization, upcoming and pending | Leandro Alexis Lolo |
+| REST API | Express routes for cars and renters | Kinlee Dionio |
+| Login, database, public page | MySQL, sessions, request flow | AI-assisted (see AI_LOG.md); members to split and explain |
 
 ## 3. Architecture
 ### 3.1 Folder structure
 ```
 Car-Rental-Tracker/
-├── index.html
+├── index.html            staff dashboard (login required)
+├── book.html             public booking page
+├── login.html            staff login
 ├── css/style.css
+├── cars-image/           catalog car photos
 ├── images/cars/placeholder.jpg
-└── js/
-    ├── model.js
-    ├── controller.js
-    ├── data/catalog.js
-    ├── helpers/format.js
-    └── views/
-        ├── View.js
-        ├── CarListView.js
-        ├── CarDetailsView.js
-        ├── CarFormView.js
-        ├── DateFilterView.js
-        ├── RenterFormView.js
-        ├── RentersListView.js
-        └── SummaryView.js
+├── js/
+│   ├── shared/rules.js   pure rules used by the browser AND the server
+│   ├── model.js          dashboard model (fetch to the API)
+│   ├── controller.js     dashboard controller
+│   ├── bookModel.js      public page model
+│   ├── bookController.js public page controller
+│   ├── login.js
+│   ├── data/catalog.js
+│   ├── helpers/api.js, helpers/format.js
+│   └── views/            View, CarListView, CarDetailsView, CarFormView, DateFilterView,
+│                         RenterFormView, RentersListView, SummaryView, MessageView, UsersView
+├── backend/
+│   ├── server.js, db.js, auth.js, seed.js
+│   └── routes/           auth, cars, renters, requests, reports, users
+└── tests/rules.test.js
 ```
 
-### 3.2 State object (`model.js`)
-```js
-export const state = {
-  cars: [],      // [{ id, name, type, plate, dailyRate, image }]
-  renters: [],   // [{ id, name, contact, carId, startDate, endDate, days, dailyRate, fee }]
-  seeded: false, // true once catalog cars were added, so deleted ones never come back
-};
-```
-Sample: `cars: [{ id: 1731000000000, name: "Toyota Vios", type: "Sedan", plate: "ABC 1234", dailyRate: 1500, image: "images/cars/vios.jpg" }]`, `renters: [{ id: 1731000000001, name: "Juan Dela Cruz", contact: "09171234567", carId: 1731000000000, startDate: "2026-11-10", endDate: "2026-11-13", days: 4, dailyRate: 1500, fee: 6000 }]`.
+### 3.2 Data (MySQL schema `car_rental`, created by `backend/db.js`)
+- `users (id, username, passwordHash, role)`: role is `owner` or `staff`; passwords are bcrypt hashes.
+- `cars (id, name, type, plate, dailyRate, image, status)`: status is `available` or `maintenance` ("rented" is worked out from the bookings).
+- `renters (id, carId → cars, name, contact, licensePhoto, startDate, endDate, days, dailyRate, fee, deposit, lateFee, status, returnedOn, createdAt)`: status is `pending`, `approved`, `active`, `returned`, `cancelled` or `rejected`.
+- `booking_history (id, renterId → renters, userId → users, action, at)`: who requested, booked, edited, approved, picked up, returned or cancelled each booking. `userId` is empty when the client sent the request.
+- `sessions (sid, data, expiresAt)`: logged-in users, so a restart keeps them logged in.
+- `login_attempts (ip, count, since)`: wrong passwords, for the 5-tries-per-15-minutes limit.
+
+Relationships: one car has many bookings; one booking has many history rows; one user has many history rows.
+
+Sample car: `{ id: 4, name: "Toyota Vios", type: "Sedan", plate: "ABC 1004", dailyRate: 1900, image: "cars-image/toyota-vios-sedan.png", status: "available" }`. Sample booking: `{ id: 1, carId: 4, name: "Juan Dela Cruz", contact: "09171234567", licensePhoto: "data:image/jpeg;base64,...", startDate: "2026-11-10", endDate: "2026-11-13", days: 3, dailyRate: 1900, fee: 5700, deposit: 0, lateFee: 0, status: "pending" }`.
+
+The browser model keeps a copy in `state = { cars, renters, user }`, loaded from the API.
 
 ### 3.3 Responsibilities
-- **Model:** Holds `state`, validates cars/renters/dates, computes availability, fees and summary, and saves/loads localStorage. Never touches the DOM or imports a view.
-- **Views:** Each extends `View`, builds markup from the data given, and exposes `addHandler...` methods. They never import the model.
-- **Controller:** The only file that imports both. It wires each handler to a model call and then a view render. It builds no HTML.
+- **Shared rules (`js/shared/rules.js`):** pure functions for dates, day counting, overlap, fee, validation, status changes and the summary. Used by the browser and the server.
+- **Model:** loads and saves through the API with `fetch`, keeps `state`, prepares data for the views. Never touches the DOM or imports a view.
+- **Views:** Each extends `View`, builds markup from the data given (escaping every typed text), and exposes `addHandler...` methods. They never import the model.
+- **Controller:** The only file that imports both. It wires each handler to a model call and then a view render, and shows loading and error messages. It builds no HTML.
+- **Server:** repeats every check with the same rules, stores data in MySQL, and checks the login on staff routes.
 
 ## 4. Views
 | View class | Parent element | Handler methods | Owner |
 |---|---|---|---|
-| CarListView | `.car-list` | addHandlerNew, addHandlerDetails, addHandlerAddRenter | [Member] |
-| CarDetailsView | `.details-dialog` | addHandlerEdit, addHandlerDelete | [Member] |
-| CarFormView | `.car-dialog` | addHandlerPhoto, addHandlerSubmit | [Member] |
-| DateFilterView | `.date-filter` | addHandlerChange, addHandlerQuickRange | [Member] |
-| RenterFormView | `.renter-dialog` | addHandlerChange, addHandlerSubmit | [Member] |
-| RentersListView | `.renter-list` | addHandlerEdit, addHandlerDelete | [Member] |
-| SummaryView | `.summary` | (none; render only) | [Member] |
+| CarListView | `.car-list` | addHandlerNew, addHandlerDetails, addHandlerAddRenter | Angel James Abelgas |
+| CarDetailsView | `.details-dialog` | addHandlerEdit, addHandlerDelete | Angel James Abelgas |
+| CarFormView | `.car-dialog` | addHandlerPhoto, addHandlerSubmit | Angel James Abelgas |
+| DateFilterView | `.date-filter` | addHandlerChange, addHandlerQuickRange | Angel James Abelgas |
+| RenterFormView | `.renter-dialog` | addHandlerChange, addHandlerSubmit | Kinlee Dionio |
+| RentersListView | `.renter-list` | addHandlerEdit, addHandlerDelete, addHandlerAction | Kinlee Dionio |
+| SummaryView | `.summary` | addHandlerLogout | Leandro Alexis Lolo |
+| MessageView | `.app-message` | (none; render only) | AI-assisted |
+| UsersView | `.users-dialog` | addHandlerOpen, addHandlerAdd | AI-assisted |
 
-## 5. Tracing one user action: saving a new renter
+## 5. Tracing one user action: saving a new booking
 1. The user fills the form and presses submit in `RenterFormView.js`; the `addHandlerSubmit` listener reads the form data and calls the handler.
-2. `controlSaveRenter(data)` in `controller.js` is called and runs `model.validateRenter(data)`.
-3. If there are errors, `renterFormView.renderErrors(errors)` shows them and it stops (this is the validation path).
-4. Otherwise `model.addRenter(data)` builds the record with `buildRenter`, pushes it to `state.renters`, and saves to localStorage through `commit`/`saveState`.
-5. The controller calls `renterFormView.close()` and `renderAll()`, which calls `rentersListView.render(model.getRenterList())`, `summaryView.render(model.getSummary())` and refreshes the car cards.
-6. The views rebuild their markup; the new renter and updated totals appear on screen.
+2. `controlSaveRenter(data)` in `controller.js` runs `model.validateRenter(data)`, which uses the shared `validateRenter` and `findConflict` from `rules.js`.
+3. If there are errors, `renterFormView.renderErrors(errors)` shows them next to the fields and it stops.
+4. Otherwise `model.saveRenter(data)` sends `POST /api/renters`. The server runs the same rules again (400 for bad fields, 409 for an overlap), copies the car's rate, works out days and fee, and inserts the row into MySQL inside a transaction that locks the car's row, so two bookings for the same car can never both pass the overlap check.
+5. The model reloads `state` from the API. The controller closes the dialog and calls `renderAll()`, which re-renders the car cards, the bookings list and the summary.
+6. If the server cannot be reached or refuses, the message is shown in the form instead, and the dialog stays open.
 
 ## 6. Screenshots
 [3–5 screenshots with one-line captions. Include one validation error.]
@@ -93,14 +107,20 @@ Sample: `cars: [{ id: 1731000000000, name: "Toyota Vios", type: "Sedan", plate: 
 ## 7. Testing
 | # | What we tested | Input | Expected | Actual | Pass? |
 |---|---|---|---|---|---|
-| 1 | Empty renter name | name = "" | Error "Renter name cannot be empty." | [run it] | [ ] |
-| 2 | Invalid contact | "12345" | Error asking for a PH mobile number | [run it] | [ ] |
-| 3 | Overlapping booking | Same car, overlapping dates | Error "already booked from..." | [run it] | [ ] |
-| 4 | Return before pick-up | End < start | Error on return date | [run it] | [ ] |
-| 5 | Duplicate plate | Plate used by another car | Error "Another car already has this plate number." | [run it] | [ ] |
-| 6 | Data after reload | Add renter, refresh | Renter still listed | [run it] | [ ] |
-| 7 | Delete car with renters | Delete booked car | Blocked with message | [run it] | [ ] |
-| 8 | Fee preview | 4 days at 1500 | Shows 6000 | [run it] | [ ] |
+| 1 | Empty renter name | name = "" | Error "Renter name cannot be empty." | Error shown | Yes |
+| 2 | Invalid contact | "12345" | Error asking for a PH mobile number | Error shown | Yes |
+| 3 | Overlapping booking | Same car, overlapping dates | 409, "already booked from..." | 409 with that message | Yes |
+| 4 | Return before pick-up | End < start | Error on return date | Error shown | Yes |
+| 5 | Duplicate plate | Plate used by another car | 409, "Another car already has this plate number." | Error shown | Yes |
+| 6 | Data after reload | Add booking, refresh | Booking still listed (saved in MySQL) | Still listed | Yes |
+| 7 | Delete car with bookings | Delete booked car | Blocked with message | "cannot be deleted. Set it to Maintenance instead." | Yes |
+| 8 | Fee preview | Vios, 7 days at ₱1,900 | "7 days x ₱1,900 = ₱13,300" | Same | Yes |
+| 9 | Day counting | Nov 9 to Nov 10 | 1 day | 1 day | Yes |
+| 10 | XSS in a name | `<img src=x onerror=...>` | Shown as text, never run | Shown as text | Yes |
+| 11 | Login | Wrong password, then right | 401 message, then dashboard | Same | Yes |
+| 12 | Status flow | Approve, Picked up, Returned | Badge changes; earnings count it only once approved | Same | Yes |
+
+Automated: `cd backend && npm test` runs 10 unit tests on the pure rules (all pass). Tests 1 to 12 were also run in a headless browser against the real server.
 
 ## 8. Challenges and solutions
 | Challenge | How we solved it | What we learned |
@@ -110,9 +130,11 @@ Sample: `cars: [{ id: 1731000000000, name: "Toyota Vios", type: "Sedan", plate: 
 ## 9. Individual contributions
 | Member | Views and functions written | Commits | Share (%) |
 |---|---|---|---|
-| Angel James Abelgas | | [GitHub Insights] | [ ] |
-| Kinlee Dionio | | [GitHub Insights] | [ ] |
-| Leandro Alexis Lolo | SummaryView, getSummary (fleet utilization), README | [GitHub Insights] | [ ] |
+| Angel James Abelgas | Project setup, base View, CarListView, CarFormView, car CRUD, controller wiring, styling | 18 (accounts jamesabelgas70-creator and james abelgas) | [agree as a group] |
+| Kinlee Dionio | RenterFormView, renter flow in the controller, Express REST API | 6 | [agree as a group] |
+| Leandro Alexis Lolo | SummaryView, getSummary (fleet utilization), README, draft guide | 7 (accounts Leandro Alexis Lolo and lololeandroalexis) | [agree as a group] |
+
+Commit counts are from `git shortlog -sne` up to Dec 18, 2026. One more commit ("adding photocards") came from an account named `iminakarelw`; the member who owns it should say so. The share should reflect who wrote and can explain the code, not only commit counts.
 
 Total = 100%. Signatures: ________ ________ ________
 
@@ -134,7 +156,6 @@ Total = 100%. Signatures: ________ ________ ________
 | Angel James Abelgas | Claude Code | Asked how to open the app on a phone, why pictures and data were not saved, and how to make the car pictures show on another PC (images directory) | images/cars/, js/model.js |
 | Angel James Abelgas | Claude Code | Analyzed the git history to count commits and lines per member for Section 9 | None (read-only git commands; no files changed) |
 | Angel James Abelgas | Claude Code | Finalized this Section 11 from requirements.md | documentation-draft.md (report only, not app code) |
-| Kinlee Dionio | [Tool, or "No AI tools used."] | [What you asked it] | [Files or functions affected] |
-| Leandro Alexis Lolo | [Tool, or "No AI tools used."] | [What you asked it] | [Files or functions affected] |
+| Leandro Alexis Lolo (git user on the PC; confirm) | Claude Code | Car photos on the cards; then the audit and activities 1 to 6 from requirements.md (shared rules, tests, API, MySQL, login, public page) | See AI_LOG.md entries 1 to 9c |
 
 Each member must be able to explain every line listed against their name, including lines written with AI help. Code shown only as AI-assisted above (CSS polish, catalog auto-listing, simplified Add Car form, contact validation) is covered by the rows for Angel James Abelgas.

@@ -1,7 +1,7 @@
 // CarDetailsView: one car's photo, details, status for the chosen dates and its renters, in a <dialog>.
 // Edit and Delete for the car live here (not on the cards).
 import View from './View.js';
-import { formatDate, formatPeso } from '../helpers/format.js';
+import { formatDate, formatPeso, escapeHtml, capitalize } from '../helpers/format.js';
 
 const PLACEHOLDER = 'images/cars/placeholder.jpg';
 
@@ -50,13 +50,14 @@ class CarDetailsView extends View {
     });
   }
 
-  // e.g. "This car has renters, so it cannot be deleted."
+  // e.g. "This car has bookings, so it cannot be deleted." (textContent: safe for any text)
   renderError(message) {
     this._parentElement.querySelector('.details-error').textContent = message;
   }
 
   _generateStatus() {
     const car = this._data;
+    if (car.maintenance) return '<span class="badge badge-maintenance">Under maintenance</span>';
     if (car.needsDates) return '<span class="badge badge-returned">Pick valid dates to check</span>';
     if (!car.booked) return '<span class="badge badge-available">Available for the chosen dates</span>';
     return `<span class="badge badge-booked">Booked · available again on ${formatDate(car.availableAgain)}</span>`;
@@ -64,18 +65,18 @@ class CarDetailsView extends View {
 
   _generateRenters() {
     const { renters } = this._data;
-    if (renters.length === 0) return '<p class="details-empty">No renters for this car yet.</p>';
+    if (renters.length === 0) return '<p class="details-empty">No bookings for this car yet.</p>';
     return `<ul class="details-renters">${renters
       .map(
         r => `
         <li>
           <div>
-            <strong>${r.name}</strong>
-            <span>${r.hasDates ? `${formatDate(r.startDate)} – ${formatDate(r.endDate)}` : 'No dates'}</span>
+            <strong>${escapeHtml(r.name)}</strong>
+            <span>${formatDate(r.startDate)} – ${formatDate(r.endDate)}</span>
           </div>
           <div class="details-renter-end">
-            <span class="badge badge-${r.status.toLowerCase()}">${r.status}</span>
-            <span class="details-fee">${formatPeso(r.fee)}</span>
+            <span class="badge badge-${r.label}">${capitalize(r.label)}</span>
+            <span class="details-fee">${formatPeso(r.total)}</span>
           </div>
         </li>`
       )
@@ -86,23 +87,24 @@ class CarDetailsView extends View {
     const car = this._data;
     return `
       <div class="details">
-        <img class="details-photo" src="${car.image || PLACEHOLDER}" alt="${car.name}" />
+        <img class="details-photo" src="${escapeHtml(car.image || PLACEHOLDER)}" alt="${escapeHtml(car.name)}" />
         <div class="details-head">
-          <h2 id="details-title">${car.name}</h2>
+          <h2 id="details-title">${escapeHtml(car.name)}</h2>
           ${this._generateStatus()}
         </div>
         <dl class="details-facts">
-          <div><dt>Type</dt><dd>${car.type || '—'}</dd></div>
-          <div><dt>Plate</dt><dd>${car.plate || 'No plate'}</dd></div>
+          <div><dt>Type</dt><dd>${escapeHtml(car.type || '—')}</dd></div>
+          <div><dt>Plate</dt><dd>${escapeHtml(car.plate || 'No plate')}</dd></div>
+          <div><dt>Right now</dt><dd>${capitalize(car.now)}</dd></div>
           <div><dt>Daily rate</dt><dd class="details-rate">${formatPeso(car.dailyRate)}</dd></div>
         </dl>
-        <h3 class="details-subtitle">Renters</h3>
+        <h3 class="details-subtitle">Bookings</h3>
         ${this._generateRenters()}
         <p class="details-error error" role="alert"></p>
         <div class="form-actions">
           <button type="button" class="btn btn-outline btn-close">Close</button>
-          <button type="button" class="btn btn-outline btn-edit">Edit</button>
-          <button type="button" class="btn btn-danger btn-delete">Delete</button>
+          ${car.canChange ? '<button type="button" class="btn btn-outline btn-edit">Edit</button>' : ''}
+          ${car.canChange ? '<button type="button" class="btn btn-danger btn-delete">Delete</button>' : ''}
         </div>
       </div>`;
   }

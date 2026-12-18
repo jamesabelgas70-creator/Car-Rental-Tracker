@@ -1,105 +1,92 @@
 import { Router } from 'express';
-import { getDb, save } from '../data/store.js';
-import { isValidDate, today, getDays, overlaps } from '../helpers/dates.js';
+import { sql, first, transaction, allCars, allRenters, getCar, getRenter, logAction, syncCarStatuses } from '../db.js';
+import { requireLogin } from '../auth.js';
+import { validateRenter, findConflict, conflictMessage, buildRenter, canEdit, canDelete, hasErrors } from '../../js/shared/rules.js';
 
 const router = Router();
-const CONTACT_PATTERN = /^09\d{9}$/;
+router.use(requireLogin); // every renter route is for logged-in staff
 
-const normalizeContact = function (contact) {
-  const digits = String(contact ?? '').trim().replace(/[\s().-]/g, '').replace(/^\+/, '');
-  if (/^639\d{9}$/.test(digits)) return '0' + digits.slice(2);
-  if (/^9\d{9}$/.test(digits)) return '0' + digits;
-  return digits;
+// Same checks as the browser; the server never trusts the client. Runs inside a transaction (conn).
+// SELECT ... FOR UPDATE locks the car's row until the transaction ends, so two bookings for the same car
+// are checked one after the other and can never both pass the overlap check.
+// Returns { status, errors } (400 = a field is wrong, 409 = already booked) or null when it is fine.
+export const checkBooking = async function (conn, body, original = null) {
+  const errors = validateRenter(body, { cars: await allCars(conn), original });
+  if (hasErrors(errors)) return { status: 400, errors };
+  const carId = Number(body.carId);
+  await sql('SELECT id FROM cars WHERE id = ? FOR UPDATE', [carId], conn);
+  // FOR UPDATE here too: a plain SELECT would read the old snapshot from the start of this transaction and miss
+  // a booking another request saved while we waited for the lock. A locking read always sees the newest rows.
+  const renters = await sql('SELECT * FROM renters WHERE carId = ? FOR UPDATE', [carId], conn);
+  const conflict = findConflict(renters, carId, body.startDate, body.endDate, { ignoreId: original?.id ?? null });
+  if (conflict) return { status: 409, errors: { carId: conflictMessage(conflict) } };
+  return null;
 };
 
-const validateRenter = function (body, id = null) {
-  const errors = {};
-  const db = getDb();
-  const { startDate, endDate } = body;
-  const original = db.renters.find(r => r.id === id);
-
-  if (!String(body.name ?? '').trim()) errors.name = 'Renter name cannot be empty.';
-  if (!CONTACT_PATTERN.test(normalizeContact(body.contact))) {
-    errors.contact = 'Enter a PH mobile number, e.g. 0917 123 4567.';
-  }
-
-  if (!isValidDate(startDate)) errors.startDate = 'Pick-up date is required.';
-  else if ((!original || original.startDate !== startDate) && startDate < today()) {
-    errors.startDate = 'Pick-up date cannot be in the past.';
-  }
-  if (!isValidDate(endDate)) errors.endDate = 'Return date is required.';
-  else if (isValidDate(startDate) && endDate < startDate) {
-    errors.endDate = 'Return date cannot be before the pick-up date.';
-  }
-
-  const car = db.cars.find(c => c.id === Number(body.carId));
-  if (!car) errors.carId = 'Please select a car.';
-  else if (!errors.startDate && !errors.endDate) {
-    const clash = db.renters.find(
-      r => r.carId === car.id && r.id !== id && overlaps(startDate, endDate, r.startDate, r.endDate)
-    );
-    if (clash) errors.carId = `This car is already booked from ${clash.startDate} to ${clash.endDate}.`;
-  }
-  return errors;
-};
-
-// The server works out days and fee itself, never trusting the client
-const build = function (body, id) {
-  const car = getDb().cars.find(c => c.id === Number(body.carId));
-  const days = getDays(body.startDate, body.endDate);
-  return {
-    id,
-    name: body.name.trim(),
-    contact: normalizeContact(body.contact),
-    carId: car.id,
-    startDate: body.startDate,
-    endDate: body.endDate,
-    days,
-    dailyRate: car.dailyRate,
-    fee: days * car.dailyRate,
-  };
+// Checks and saves a new booking with the given status, plus who made it (userId null = the client).
+// Returns { problem } or { renter }.
+export const addBooking = async function (body, status, userId) {
+  const result = await transaction(async conn => {
+    const problem = await checkBooking(conn, body);
+    if (problem) return { problem };
+    const renter = { ...buildRenter(body, await getCar(Number(body.carId), conn)), status };
+    const { insertId } = await sql('INSERT INTO renters SET ?', [renter], conn);
+    await logAction(insertId, userId, status === 'pending' ? 'requested' : 'booked', conn);
+    return { renter: await getRenter(insertId, conn) };
+  });
+  if (result.renter) await syncCarStatuses();
+  return result;
 };
 
 // GET /api/renters
-router.get('/', (req, res) => res.json(getDb().renters));
+router.get('/', async (req, res) => res.json(await allRenters()));
 
-// GET /api/renters/:id
-router.get('/:id', (req, res) => {
-  const renter = getDb().renters.find(r => r.id === Number(req.params.id));
-  if (!renter) return res.status(404).json({ error: 'Renter not found' });
-  res.json(renter);
+// GET /api/renters/:id/license: the driver's license photo as an image (staff only, like every route here)
+router.get('/:id/license', async (req, res) => {
+  const row = await first('SELECT licensePhoto FROM renters WHERE id = ?', [Number(req.params.id)]);
+  const [, type, data] = row?.licensePhoto?.match(/^data:(image\/\w+);base64,(.+)$/) ?? [];
+  if (!data) return res.status(404).json({ error: 'No license photo for this booking.' });
+  res.set('Cache-Control', 'no-store'); // an ID photo must not stay in the browser cache
+  res.type(type).send(Buffer.from(data, 'base64'));
 });
 
-// POST /api/renters
-router.post('/', (req, res) => {
-  const errors = validateRenter(req.body);
-  if (Object.keys(errors).length) return res.status(400).json({ errors });
-  const renter = build(req.body, Date.now());
-  getDb().renters.push(renter);
-  save();
+// POST /api/renters: staff book a car for a walk-in customer, so it is approved straight away
+router.post('/', async (req, res) => {
+  const { problem, renter } = await addBooking(req.body ?? {}, 'approved', req.session.user.id);
+  if (problem) return res.status(problem.status).json({ errors: problem.errors });
   res.status(201).json(renter);
 });
 
-// PUT /api/renters/:id
-router.put('/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const { renters } = getDb();
-  const index = renters.findIndex(r => r.id === id);
-  if (index === -1) return res.status(404).json({ error: 'Renter not found' });
-  const errors = validateRenter(req.body, id);
-  if (Object.keys(errors).length) return res.status(400).json({ errors });
-  renters[index] = build(req.body, id);
-  save();
-  res.json(renters[index]);
+// PUT /api/renters/:id: only before pick-up. Same car and dates keep the booked rate and fee.
+router.put('/:id', async (req, res) => {
+  const body = req.body ?? {};
+  const result = await transaction(async conn => {
+    const original = await getRenter(Number(req.params.id), conn);
+    if (!original) return { status: 404, error: 'Booking not found.' };
+    if (!canEdit(original.status)) return { status: 409, error: `A ${original.status} booking cannot be edited.` };
+    const problem = await checkBooking(conn, body, original);
+    if (problem) return problem;
+
+    const renter = buildRenter(body, await getCar(Number(body.carId), conn), original);
+    await sql('UPDATE renters SET ? WHERE id = ?', [renter, original.id], conn);
+    await logAction(original.id, req.session.user.id, 'edited', conn);
+    return { status: 200, renter: await getRenter(original.id, conn) };
+  });
+  if (result.renter) {
+    await syncCarStatuses(); // the car or the dates may have changed
+    return res.json(result.renter);
+  }
+  res.status(result.status).json(result.errors ? { errors: result.errors } : { error: result.error });
 });
 
-// DELETE /api/renters/:id
-router.delete('/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const db = getDb();
-  if (!db.renters.some(r => r.id === id)) return res.status(404).json({ error: 'Renter not found' });
-  db.renters = db.renters.filter(r => r.id !== id);
-  save();
+// DELETE /api/renters/:id: only cancelled or rejected bookings. Others must be cancelled first, so no history is lost.
+router.delete('/:id', async (req, res) => {
+  const renter = await getRenter(Number(req.params.id));
+  if (!renter) return res.status(404).json({ error: 'Booking not found.' });
+  if (!canDelete(renter.status)) {
+    return res.status(409).json({ error: 'Only cancelled or rejected bookings can be deleted. Cancel it first.' });
+  }
+  await sql('DELETE FROM renters WHERE id = ?', [renter.id]); // its history rows go too (ON DELETE CASCADE)
   res.status(204).end();
 });
 

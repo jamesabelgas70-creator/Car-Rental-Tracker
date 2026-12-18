@@ -1,45 +1,10 @@
 // CarFormView: add AND edit a car, shown in a <dialog> (same pattern as RenterFormView)
 import View from './View.js';
+import { escapeHtml } from '../helpers/format.js';
+import { resizePhoto, READ_ERROR } from '../helpers/photo.js';
 
-const FIELDS = ['type', 'name', 'plate', 'dailyRate', 'image'];
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB, checked before resizing
-const MAX_WIDTH = 800;
-const READ_ERROR = 'Could not read this image. Try another file.';
+const FIELDS = ['type', 'name', 'plate', 'dailyRate', 'status', 'image'];
 const DROP_ERROR = 'Drop an image file, or paste a copied image.';
-
-// Reads the chosen file and shrinks it: max 800 px wide (same shape), saved as JPEG at 80% quality.
-// Resolves with the data URL (usually under 100 KB) or rejects with a message for the user.
-const resizePhoto = function (file) {
-  if (!PHOTO_TYPES.includes(file.type)) {
-    return Promise.reject(new Error('Please choose a JPG, PNG or WebP image.'));
-  }
-  if (file.size > MAX_FILE_SIZE) {
-    return Promise.reject(new Error('Photo is too large. Please choose one under 5 MB.'));
-  }
-
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener('error', () => reject(new Error(READ_ERROR)));
-    reader.addEventListener('load', () => {
-      const img = new Image();
-      img.addEventListener('error', () => reject(new Error(READ_ERROR)));
-      img.addEventListener('load', () => {
-        const scale = Math.min(1, MAX_WIDTH / img.width); // never make small photos bigger
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#fff'; // JPEG has no transparency, so see-through PNG parts become white, not black
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      });
-      img.src = reader.result;
-    });
-    reader.readAsDataURL(file);
-  });
-};
 
 class CarFormView extends View {
   _parentElement = document.querySelector('.car-dialog');
@@ -96,6 +61,7 @@ class CarFormView extends View {
       name: data.name.trim(),
       plate: data.plate.trim(),
       dailyRate: Number(data.dailyRate),
+      status: data.status,
       image: this._image,
     };
   }
@@ -127,7 +93,8 @@ class CarFormView extends View {
     zone.querySelector('.btn-browse').textContent = 'Change photo';
   }
 
-  // Show each error in the <small> right under its field
+  // Show each error in the <small> right under its field. errors.form: a message for the whole form
+  // (e.g. "Cannot reach the server"), shown above the buttons.
   renderErrors(errors = {}) {
     const form = this._parentElement.querySelector('form');
     FIELDS.forEach(name => {
@@ -135,6 +102,12 @@ class CarFormView extends View {
       field.setAttribute('aria-invalid', errors[name] ? 'true' : 'false');
       field.nextElementSibling.textContent = errors[name] || '';
     });
+    form.querySelector('.form-error').textContent = errors.form || '';
+  }
+
+  // While saving: the submit button is disabled, so a double click cannot save twice
+  renderSaving(saving) {
+    this._parentElement.querySelector('button[type="submit"]').disabled = saving;
   }
 
   // The ONE pipeline for chosen, dropped and pasted files: check, read, resize, then hand to the controller
@@ -189,6 +162,7 @@ class CarFormView extends View {
     const typeOptions = types
       .map(type => `<option value="${type}" ${type === car.type ? 'selected' : ''}>${type}</option>`)
       .join('');
+    const status = car.status ?? 'available';
 
     return `
       <form class="car-form" novalidate>
@@ -206,7 +180,7 @@ class CarFormView extends View {
 
         <div class="field">
           <label for="car-name">Model</label>
-          <input id="car-name" name="name" type="text" placeholder="Toyota Raize" value="${car.name ?? ''}" />
+          <input id="car-name" name="name" type="text" placeholder="Toyota Raize" value="${escapeHtml(car.name)}" />
           <small class="field-error" aria-live="polite"></small>
         </div>
 
@@ -214,15 +188,24 @@ class CarFormView extends View {
           <div class="field">
             <label for="car-plate">Plate number</label>
             <input id="car-plate" name="plate" type="text" class="input-plate" placeholder="ABC 1234"
-              value="${car.plate ?? ''}" />
+              value="${escapeHtml(car.plate)}" />
             <small class="field-error" aria-live="polite"></small>
           </div>
           <div class="field">
             <label for="car-rate">Daily rate (₱)</label>
-            <input id="car-rate" name="dailyRate" type="number" min="1" placeholder="1500"
+            <input id="car-rate" name="dailyRate" type="number" min="1" step="1" placeholder="1500"
               value="${car.dailyRate ?? ''}" />
             <small class="field-error" aria-live="polite"></small>
           </div>
+        </div>
+
+        <div class="field">
+          <label for="car-status">Status</label>
+          <select id="car-status" name="status">
+            <option value="available" ${status === 'available' ? 'selected' : ''}>Available for rent</option>
+            <option value="maintenance" ${status === 'maintenance' ? 'selected' : ''}>Maintenance (cannot be booked)</option>
+          </select>
+          <small class="field-error" aria-live="polite"></small>
         </div>
 
         <div class="field">
@@ -241,7 +224,7 @@ class CarFormView extends View {
               </p>
               <p class="drop-or">or</p>
             </div>
-            <img class="photo-preview" ${car.image ? `src="${car.image}"` : ''} alt="Selected car photo" />
+            <img class="photo-preview" ${car.image ? `src="${escapeHtml(car.image)}"` : ''} alt="Selected car photo" />
             <button type="button" class="btn btn-browse">${car.image ? 'Change photo' : 'Browse photos'}</button>
             <p id="car-photo-hint" class="drop-hint">You can also paste an image with Ctrl+V.</p>
           </div>
@@ -251,6 +234,7 @@ class CarFormView extends View {
           <small class="field-error" aria-live="polite"></small>
         </div>
 
+        <p class="form-error" role="alert"></p>
         <div class="form-actions">
           <button type="button" class="btn btn-edit btn-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">${isEdit ? 'Save changes' : 'Add car'}</button>

@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Car Rental Tracker</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="css/style.css" />
   </head>
   <body>
@@ -13,9 +14,20 @@
         <h1>Car Rental <span>Tracker</span></h1>
         <p class="subtitle">Manage rentals, track cars, and keep your fleet in check.</p>
       </div>
-      <!-- SummaryView.renderDate writes today's date here (date only, no clock) -->
-      <p class="header-date"></p>
+      <div class="header-end">
+        <!-- SummaryView writes today's date and who is logged in here -->
+        <p class="header-date"></p>
+        <p class="header-user"></p>
+        <div class="header-links">
+          <a class="btn btn-outline btn-sm" href="book.html" target="_blank" rel="noopener">Public booking page</a>
+          <button type="button" class="btn btn-outline btn-sm btn-users" hidden>Staff accounts</button>
+          <button type="button" class="btn btn-outline btn-sm btn-logout">Log out</button>
+        </div>
+      </div>
     </header>
+
+    <!-- MessageView: loading, errors and success messages -->
+    <p class="app-message" hidden></p>
 
     <!-- Desktop: main column (summary + cars) on the left, side column (availability + renters) on the right.
          Tablet and phone: the side column moves under the main column. -->
@@ -117,8 +129,8 @@
                 </svg>
               </span>
               <div>
-                <h2 id="renters-title">Rental Details</h2>
-                <p class="panel-sub">Every renter, latest pick-up first</p>
+                <h2 id="renters-title">Bookings</h2>
+                <p class="panel-sub">Requests and rentals, latest pick-up first</p>
               </div>
             </div>
           </div>
@@ -136,6 +148,9 @@
 
     <!-- RenterFormView renders the add/edit form in here -->
     <dialog class="renter-dialog" aria-labelledby="renter-form-title"></dialog>
+
+    <!-- UsersView renders the owner's staff accounts dialog in here -->
+    <dialog class="users-dialog" aria-labelledby="users-title"></dialog>
 
     <script type="module" src="js/controller.js"></script>
   </body>
