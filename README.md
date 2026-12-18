@@ -9,7 +9,8 @@ Built with HTML, CSS and vanilla JavaScript (ES modules, Model-View-Controller) 
 - LEANDRO ALEXIS LOLO
 - KINLEE DIONIO
 - ANGEL JAMES ABELGAS
-
+- IMINA KAREL O. WATING
+- CHONA MARIE M. MAMPARO
 ## Features
 **Public page (`/book.html`, no login)**
 - Browse cars with photos, rates and a live Available / Booked / Maintenance badge
