@@ -157,7 +157,8 @@ export const allRenters = (q = pool) =>
        r.lateFee, r.status, r.returnedOn, r.createdAt, r.licensePhoto IS NOT NULL AS hasLicensePhoto,
        h.action AS lastAction, u.username AS lastBy
      FROM renters r
-     LEFT JOIN booking_history h ON h.id = (SELECT MAX(id) FROM booking_history WHERE renterId = r.id)
+     LEFT JOIN (SELECT renterId, MAX(id) AS maxId FROM booking_history GROUP BY renterId) latest ON latest.renterId = r.id
+     LEFT JOIN booking_history h ON h.id = latest.maxId
      LEFT JOIN users u ON u.id = h.userId
      ORDER BY r.startDate DESC, r.id DESC`,
     [],
