@@ -63,12 +63,15 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // ===== Pages =====
 // The staff dashboard is only sent to someone logged in; everyone else goes to the login page.
-const page = name => path.join(rootDir, name);
-const dashboard = (req, res) => (req.session.user ? res.sendFile(page('index.html')) : res.redirect('/login.html'));
+// Literal new URL(...) paths, so Vercel's bundler sees these files and packs them into the function
+const INDEX_PAGE = fileURLToPath(new URL('../index.html', import.meta.url));
+const LOGIN_PAGE = fileURLToPath(new URL('../login.html', import.meta.url));
+const BOOK_PAGE = fileURLToPath(new URL('../book.html', import.meta.url));
+const dashboard = (req, res) => (req.session.user ? res.sendFile(INDEX_PAGE) : res.redirect('/login.html'));
 app.get('/', dashboard);
 app.get('/index.html', dashboard);
-app.get('/login.html', (req, res) => (req.session.user ? res.redirect('/') : res.sendFile(page('login.html'))));
-app.get('/book.html', (req, res) => res.sendFile(page('book.html')));
+app.get('/login.html', (req, res) => (req.session.user ? res.redirect('/') : res.sendFile(LOGIN_PAGE)));
+app.get('/book.html', (req, res) => res.sendFile(BOOK_PAGE));
 
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'The request body is not valid JSON.' });

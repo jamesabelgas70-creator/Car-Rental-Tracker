@@ -2,7 +2,7 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "includeFiles": "{index.html,login.html,book.html}"
+      "includeFiles": "*.html"
     }
   },
   "routes": [
