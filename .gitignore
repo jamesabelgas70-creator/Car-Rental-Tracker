@@ -3,3 +3,5 @@ node_modules/
 requirements.md
 .vscode/
 backend/.env
+.vercel
+.env*
