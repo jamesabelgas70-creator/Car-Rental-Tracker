@@ -30,7 +30,8 @@
 | Renters / bookings | Add, edit, cancel bookings with validation and live fee preview; status lifecycle | Kinlee Dionio |
 | Summary | Earnings, cars out, fleet utilization, upcoming and pending | Leandro Alexis Lolo |
 | REST API | Express routes for cars and renters | Kinlee Dionio |
-| Login, database, public page | MySQL, sessions, request flow | AI-assisted (see AI_LOG.md); members to split and explain |
+| Car photo cards | Real car photos on each card instead of the placeholder | Imina Karel O. Wating |
+| Login, database, public page | MySQL, sessions, request flow | Chona Marie M. Mamparo (AI-assisted, see AI_LOG.md) |
 
 ## 3. Architecture
 ### 3.1 Folder structure
@@ -90,8 +91,8 @@ The browser model keeps a copy in `state = { cars, renters, user }`, loaded from
 | RenterFormView | `.renter-dialog` | addHandlerChange, addHandlerSubmit | Kinlee Dionio |
 | RentersListView | `.renter-list` | addHandlerEdit, addHandlerDelete, addHandlerAction | Kinlee Dionio |
 | SummaryView | `.summary` | addHandlerLogout | Leandro Alexis Lolo |
-| MessageView | `.app-message` | (none; render only) | AI-assisted |
-| UsersView | `.users-dialog` | addHandlerOpen, addHandlerAdd | AI-assisted |
+| MessageView | `.app-message` | (none; render only) | Chona Marie M. Mamparo (AI-assisted) |
+| UsersView | `.users-dialog` | addHandlerOpen, addHandlerAdd | Chona Marie M. Mamparo (AI-assisted) |
 
 ## 5. Tracing one user action: saving a new booking
 1. The user fills the form and presses submit in `RenterFormView.js`; the `addHandlerSubmit` listener reads the form data and calls the handler.
@@ -133,10 +134,12 @@ Automated: `cd backend && npm test` runs 10 unit tests on the pure rules (all pa
 | Angel James Abelgas | Project setup, base View, CarListView, CarFormView, car CRUD, controller wiring, styling | 18 (accounts jamesabelgas70-creator and james abelgas) | [agree as a group] |
 | Kinlee Dionio | RenterFormView, renter flow in the controller, Express REST API | 6 | [agree as a group] |
 | Leandro Alexis Lolo | SummaryView, getSummary (fleet utilization), README, draft guide | 7 (accounts Leandro Alexis Lolo and lololeandroalexis) | [agree as a group] |
+| Imina Karel O. Wating | Car photo cards: seeded cars point at the photos in `cars-image/` | 1 (account iminakarelw) | [agree as a group] |
+| Chona Marie M. Mamparo | MySQL database (`db.js`, `seed.js`), login and staff accounts, public booking page, shared rules and tests, MessageView, UsersView (AI-assisted, see AI_LOG.md) | 1 (account chonamamparo) | [agree as a group] |
 
-Commit counts are from `git shortlog -sne` up to Dec 18, 2026. One more commit ("adding photocards") came from an account named `iminakarelw`; the member who owns it should say so. The share should reflect who wrote and can explain the code, not only commit counts.
+Commit counts are from `git shortlog -sne` up to Dec 18, 2026. The share should reflect who wrote and can explain the code, not only commit counts.
 
-Total = 100%. Signatures: ________ ________ ________
+Total = 100%. Signatures: ________ ________ ________ ________ ________
 
 ## 10. Individual reflections
 100–150 words each, written by each member in their own words.

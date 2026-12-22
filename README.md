@@ -111,4 +111,12 @@ tests/rules.test.js
 ```
 
 ## Who did what
+| Member | Contribution |
+|---|---|
+| Angel James Abelgas | Project setup, base View, CarListView, CarFormView, car CRUD, controller wiring, styling |
+| Kinlee Dionio | RenterFormView, renter flow in the controller, Express REST API |
+| Leandro Alexis Lolo | SummaryView, fleet utilization, README, documentation draft |
+| Imina Karel O. Wating | Car photo cards: pointed the seeded cars at the real photos in `cars-image/` ("adding photocards") |
+| Chona Marie M. Mamparo | MySQL database, login and staff accounts, public booking page, shared rules and tests, catalog car photos ("adding database", AI-assisted, see AI_LOG.md) |
+
 See [documentation-draft.md](documentation-draft.md) section 9 for commits per member, and [AI_LOG.md](AI_LOG.md) for the work done with AI help.
